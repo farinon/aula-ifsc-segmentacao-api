@@ -1,0 +1,53 @@
+services:
+  banco:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pousada
+      POSTGRES_USER: administrador_lab
+      POSTGRES_PASSWORD: administrador-apenas-lab
+    volumes:
+      - dados_banco:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-aula.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U administrador_lab -d pousada"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [dados]
+
+  api:
+    image: ifsc-api-aula:local
+    build: .
+    environment:
+      DB_HOST: banco
+      DB_NAME: pousada
+      DB_USER: aplicativo
+      DB_PASSWORD: apenas-laboratorio
+    depends_on:
+      banco:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18081:3000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/reservas', timeout=5).read()"]
+      interval: 2s
+      timeout: 6s
+      retries: 30
+    networks: [borda, dados]
+
+  cliente:
+    image: python:3.13-slim
+    command: ["python", "-c", "import time; time.sleep(10000000)"]
+    volumes:
+      - ./probe.py:/lab/probe.py:ro
+    networks: [borda]
+
+networks:
+  borda:
+    driver: bridge
+  dados:
+    driver: bridge
+    internal: true
+
+volumes:
+  dados_banco:
