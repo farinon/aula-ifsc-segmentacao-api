@@ -30,6 +30,8 @@ A pousada vai ganhar **dois serviços novos**. Leia os requisitos com atenção:
 3. **Justifique cada decisão pelo requisito.** O nome do serviço não decide nada; a necessidade, sim.
 4. **Implemente.** Copie `depois.yaml` para `atividade.yaml` e acrescente os dois serviços. Para simular cada
    serviço, use a mesma imagem do cliente (`python:3.13-slim`, com o `probe.py` montado em `/lab/probe.py`).
+   No `atividade.yaml`, troque a porta da API de `18081` para `18082` (ou rode `bash laboratorio.sh encerrar`
+   antes): se os cenários da aula estiverem de pé, a porta 18081 já está ocupada.
 5. **Teste e guarde a saída.** Dentro da pasta `laboratorio`:
 
    ```bash

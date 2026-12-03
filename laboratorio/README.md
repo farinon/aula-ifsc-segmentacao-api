@@ -65,7 +65,7 @@ nunca responde.
 O teste 3 usa o IP do banco, e não o nome `banco`. No cenário segmentado o cliente nem consegue resolver esse
 nome. O teste mostra que, **mesmo sabendo o endereço**, o cliente não chega ao banco.
 
-Os testes rodam de dentro do contêiner `cliente`, porque é ele que representa o usuário. Um teste feito do seu
+Os testes 1 e 3 rodam de dentro do contêiner `cliente`, porque é ele que representa o usuário. Um teste feito do seu
 próprio computador não vale, porque o computador que roda o Docker tem acesso a todas as redes.
 
 Para ver a API pelo navegador:
@@ -92,7 +92,7 @@ docker compose -p ifsc-aula-2026-depois -f depois.yaml logs --tail 30 api banco
 ```
 
 - **Porta 18080 ou 18081 ocupada:** troque só o número à esquerda de `:3000` no YAML e mantenha `127.0.0.1`.
-- **O teste 3 passou no cenário segmentado:** se o firewall do seu computador foi personalizado, o Docker pode
+- **O cliente alcançou o banco no cenário segmentado (teste 3 com `[FALHA]`):** se o firewall do seu computador foi personalizado, o Docker pode
   não ter conseguido criar as regras de isolamento. Nesse caso o resultado não vale como demonstração.
 - **Quer começar do zero:** `bash laboratorio.sh limpar` e depois `bash laboratorio.sh preparar`.
 

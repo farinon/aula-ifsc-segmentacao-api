@@ -2,7 +2,7 @@
 
 import json
 import os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 import psycopg
@@ -27,7 +27,8 @@ def consultar_reservas():
 
 class AulaHandler(BaseHTTPRequestHandler):
     # Por padrão o servidor anuncia "Python/3.x" no cabeçalho Server.
-    # Esconder a versão é uma pequena redução de superfície de ataque.
+    # Esconder a versão não fecha porta nenhuma, mas dificulta o reconhecimento:
+    # quem ataca não descobre de cara qual software e versão procurar.
     server_version = "AulaIFSC"
     sys_version = ""
 
@@ -63,4 +64,6 @@ class AulaHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print("API didatica em 0.0.0.0:3000", flush=True)
-    HTTPServer(("0.0.0.0", 3000), AulaHandler).serve_forever()
+    # Uma thread por conexão, para que um navegador que abre conexão
+    # antecipada (e não manda nada) não trave a API para os outros.
+    ThreadingHTTPServer(("0.0.0.0", 3000), AulaHandler).serve_forever()
