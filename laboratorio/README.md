@@ -1,32 +1,37 @@
 # Laboratório: cliente, API e banco de dados
 
-Este material acompanha o Plano_Aula_IFSC_Redes_Ciberseguranca.md.
+Dois cenários do mesmo sistema, um ao lado do outro, para comparar o que muda quando a rede é segmentada.
 
-## Preparação
+## Como rodar
 
-Requer Docker Engine e Docker Compose v2 com suporte à opção --wait. A primeira preparação precisa de internet para baixar imagens e a dependência Python.
+Requer Docker com Docker Compose v2. A primeira execução precisa de internet para baixar as imagens.
 
-~~~bash
+```bash
 cd laboratorio
-bash laboratorio.sh preparar
-~~~
+bash laboratorio.sh preparar   # sobe os dois cenários e já roda os testes
+bash laboratorio.sh antes      # testa só o cenário inicial
+bash laboratorio.sh depois     # testa só o cenário segmentado
+bash laboratorio.sh encerrar   # para os contêineres
+bash laboratorio.sh limpar     # para e apaga os dados fictícios
+```
 
-O comando prepara os cenários ANTES e DEPOIS, com três contêineres cada, e executa os testes. Faça isso antes do ensaio e da prova. Durante a aula, os cenários já devem estar iniciados.
+## Os arquivos
 
-## Comandos para a apresentação
+| Arquivo | O que é |
+| --- | --- |
+| `antes.yaml` | Cenário inicial: tudo na mesma rede |
+| `depois.yaml` | Cenário segmentado: rede `borda` e rede `dados` |
+| `api.py` | A API: recebe `GET /reservas` e faz uma consulta SQL no banco |
+| `init.sql` | Cria a tabela de reservas e o usuário `aplicativo`, que só pode ler |
+| `probe.py` | Os testes: uma requisição HTTP e uma tentativa de conexão TCP |
+| `laboratorio.sh` | Atalho que sobe os cenários e roda os testes |
+| `Dockerfile` | Como a imagem da API é construída |
 
-~~~bash
-bash laboratorio.sh antes
-bash laboratorio.sh depois
-~~~
+Comece comparando os dois YAMLs. A diferença está quase toda nas linhas `networks:`:
 
-Em cada cenário são mostrados:
-
-1. HTTP 200 e dados obtidos pela API com uma consulta SQL real.
-2. Alcance TCP da API até o banco.
-3. Alcance TCP do cliente até o banco, usando o IP literal.
-
-No cenário ANTES, as três conexões funcionam. No DEPOIS, as duas primeiras funcionam e a terceira deve falhar. Uma falha esperada no terceiro teste do cenário DEPOIS aparece como [OK].
+```bash
+diff antes.yaml depois.yaml
+```
 
 ## Topologia
 
@@ -35,66 +40,64 @@ No cenário ANTES, as três conexões funcionam. No DEPOIS, as duas primeiras fu
 | Antes | borda | borda | borda |
 | Depois | borda | borda e dados | dados |
 
-Cada cenário usa redes próprias do seu projeto Compose. A rede dados do cenário DEPOIS é interna. A API tem interfaces nas duas redes; não se cria uma ponte de comunicação arbitrária entre cliente e banco por esse simples fato.
+A rede `dados` é `internal: true`: ela não tem saída para fora do Docker. A API está nas duas redes, mas isso
+não cria um caminho entre o cliente e o banco. Ela não repassa pacotes, só atende requisições HTTP.
 
-Nenhum cenário publica a porta do banco no host. O problema inicial é o alcance direto entre contêineres na mesma rede. Isso evita confundir retirada de publicação de porta com isolamento entre contêineres.
+Nenhum cenário publica a porta do banco no computador. O problema do cenário inicial é outro: na mesma rede,
+os contêineres se alcançam diretamente.
 
-As portas de observação da API são publicadas somente no loopback:
+## Os testes
 
-- Antes: http://127.0.0.1:18080/reservas
-- Depois: http://127.0.0.1:18081/reservas
+1. **Cliente → API → banco:** o cliente pede as reservas e a API consulta o PostgreSQL.
+2. **API → banco:** a API abre uma conexão TCP com a porta 5432 do banco.
+3. **Cliente → banco:** o cliente tenta abrir uma conexão TCP direto com a porta 5432 do banco.
 
-O ator cliente do experimento é o contêiner cliente. O host Docker tem privilégios e caminhos de acesso diferentes; testes feitos do host não substituem os testes desse ator.
+| Teste | Antes | Depois |
+| --- | --- | --- |
+| 1 | funciona | funciona |
+| 2 | funciona | funciona |
+| 3 | funciona | **bloqueado** |
 
-## O que a prática demonstra
+Na saída, `[OK]` quer dizer que o resultado **bateu com a previsão**. Por isso o bloqueio do teste 3 no cenário
+segmentado aparece como `[OK]`. Esse teste espera uns 3 segundos, porque o pacote é descartado e a conexão
+nunca responde.
 
-- A restrição de uma comunicação direta desnecessária.
-- A preservação das comunicações necessárias à aplicação.
-- O efeito de segmentar redes bridge em uma instalação Docker padrão.
+O teste 3 usa o IP do banco, e não o nome `banco`. No cenário segmentado o cliente nem consegue resolver esse
+nome. O teste mostra que, **mesmo sabendo o endereço**, o cliente não chega ao banco.
 
-O teste TCP não autentica no banco nem lê dados. A consulta HTTP, por sua vez, faz a API consultar o PostgreSQL. O bloqueio não comprova segurança completa: a aplicação ainda exige controles de autenticação, autorização, consultas seguras, manutenção e proteção de transporte em um ambiente real.
+Os testes rodam de dentro do contêiner `cliente`, porque é ele que representa o usuário. Um teste feito do seu
+próprio computador não vale, porque o computador que roda o Docker tem acesso a todas as redes.
 
-As credenciais e os registros são fictícios. O servidor HTTP da biblioteca padrão é um recurso de laboratório. A arquitetura é simplificada para demonstrar comunicação, e não um modelo completo de produção.
+Para ver a API pelo navegador:
 
-## Se um teste falhar
+- Antes: <http://127.0.0.1:18080/reservas>
+- Depois: <http://127.0.0.1:18081/reservas>
 
-- Não trate uma saída inesperada como evidência de proteção. Verifique se o teste falhou porque a expectativa não foi atendida.
-- Execute os dois cenários: o banco deve estar acessível pela API em ambos.
-- Para diagnosticar, use os comandos abaixo:
+## O que o laboratório não prova
 
-~~~bash
+- O teste TCP só abre a conexão. Ele não faz login no banco e não lê dados.
+- Bloquear o caminho direto não deixa o sistema seguro por si só. Uma aplicação real ainda precisa de
+  autenticação, autorização, consultas parametrizadas, atualizações e criptografia no transporte.
+- Senhas e dados são fictícios, e o servidor HTTP é simplificado. Não é um modelo para produção.
+
+## Se algo der errado
+
+Para ver o estado dos contêineres e os logs:
+
+```bash
 docker compose -p ifsc-aula-2026-antes -f antes.yaml ps
 docker compose -p ifsc-aula-2026-antes -f antes.yaml logs --tail 30 api banco
 docker compose -p ifsc-aula-2026-depois -f depois.yaml ps
 docker compose -p ifsc-aula-2026-depois -f depois.yaml logs --tail 30 api banco
-~~~
+```
 
-Se as portas 18080 ou 18081 já estiverem ocupadas, altere somente o número correspondente à esquerda de :3000 nos arquivos YAML, preservando 127.0.0.1.
+- **Porta 18080 ou 18081 ocupada:** troque só o número à esquerda de `:3000` no YAML e mantenha `127.0.0.1`.
+- **O teste 3 passou no cenário segmentado:** se o firewall do seu computador foi personalizado, o Docker pode
+  não ter conseguido criar as regras de isolamento. Nesse caso o resultado não vale como demonstração.
+- **Quer começar do zero:** `bash laboratorio.sh limpar` e depois `bash laboratorio.sh preparar`.
 
-Se a integração de firewall ou o roteamento do seu computador tiverem sido personalizados e a conexão direta continuar possível no cenário DEPOIS, o isolamento esperado não foi comprovado nesse ambiente. Corrija e ensaie antes da aula ou apresente capturas de uma execução previamente validada. Não altere regras globais do firewall improvisadamente durante a prova.
-
-## Encerramento
-
-~~~bash
-bash laboratorio.sh encerrar
-~~~
-
-Para descartar também os dados fictícios dos dois projetos e repetir a inicialização:
-
-~~~bash
-bash laboratorio.sh limpar
-bash laboratorio.sh preparar
-~~~
-
-O comando limpar remove somente os volumes desses projetos didáticos.
-
-## Estado de validação na entrega
-
-Os arquivos foram preparados para Docker Compose. A sintaxe, a topologia declarada e o comportamento do código Python foram verificados separadamente. O ambiente de elaboração não dispõe de Docker: a construção das imagens, a consulta ao PostgreSQL em contêiner e o isolamento de rede precisam ser validados no computador da apresentação pelo comando preparar.
-
-## Referências técnicas
+## Referências
 
 - [Docker: bridge networks](https://docs.docker.com/engine/network/drivers/bridge/)
 - [Docker: packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
 - [Docker: networking in Compose](https://docs.docker.com/compose/how-tos/networking/)
-- [Psycopg: instalação](https://www.psycopg.org/psycopg3/docs/basic/install.html)

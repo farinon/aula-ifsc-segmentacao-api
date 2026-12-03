@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
+# Para o script no primeiro erro (-e), em variável não definida (-u)
+# e quando qualquer comando de um pipe falha (pipefail).
 set -euo pipefail
 
-LAB_AULA_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-cd "$LAB_AULA_ROOT"
+# Entra na pasta onde está este script, de onde quer que ele seja chamado.
+cd "$(dirname "$0")"
 
+# Atalho para "docker compose" em um cenário (antes ou depois).
+# -p dá um nome de projeto próprio a cada cenário, para que os dois rodem
+# ao mesmo tempo sem misturar contêineres, redes e volumes.
 compor() {
   local cenario="$1"
   shift
   docker compose -p "ifsc-aula-2026-$cenario" -f "$cenario.yaml" "$@"
 }
 
+# Confere se o Docker está instalado e rodando.
 requisitos() {
   command -v docker >/dev/null 2>&1 || {
     echo "Docker nao encontrado. Instale ou abra seu ambiente Docker e tente novamente."
@@ -19,6 +25,7 @@ requisitos() {
   docker info >/dev/null
 }
 
+# Roda os três testes de um cenário.
 testar() {
   local cenario="$1"
   local expectativa="aberto"
@@ -32,12 +39,16 @@ testar() {
     echo "O cenario $cenario nao esta iniciado. Execute: bash laboratorio.sh preparar"
     return 1
   fi
-  # O banco pertence a exatamente uma rede em cada cenário.
+  # Descobre o IP do banco. Como o banco está em uma única rede em cada
+  # cenário, o template do docker inspect devolve exatamente um endereço.
+  # O teste usa o IP, e não o nome "banco" (o motivo está no probe.py).
   banco_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$banco_id")"
   if [ -z "$banco_ip" ]; then
     echo "Nao foi possivel identificar o IP do banco no cenario $cenario."
     return 1
   fi
+  # "exec" roda um comando dentro de um contêiner que já está de pé;
+  # -T desliga o terminal interativo, que um script não precisa.
   echo
   echo "CENARIO: $cenario"
   echo "1. Cliente consulta a API, que le dados reais do PostgreSQL."
@@ -61,6 +72,8 @@ fi
 requisitos
 case "$1" in
   preparar)
+    # config confere a sintaxe dos YAMLs; pull baixa as imagens;
+    # up --wait sobe tudo e só termina quando os healthchecks passam.
     compor antes config --quiet
     compor depois config --quiet
     compor antes pull banco cliente

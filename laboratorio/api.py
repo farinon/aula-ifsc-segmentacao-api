@@ -2,7 +2,7 @@
 
 import json
 import os
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
 import psycopg
@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 
 
 def consultar_reservas():
+    # Os dados de conexão vêm das variáveis de ambiente definidas no YAML.
     with psycopg.connect(
         host=os.environ["DB_HOST"],
         port=int(os.environ.get("DB_PORT", "5432")),
@@ -17,37 +18,37 @@ def consultar_reservas():
         user=os.environ["DB_USER"],
         password=os.environ["DB_PASSWORD"],
         connect_timeout=3,
-        row_factory=dict_row,
-    ) as connection:
-        with connection.cursor() as cursor:
+        row_factory=dict_row,  # cada linha vem como dicionário: {"id": 1, "hospede": ...}
+    ) as conexao:
+        with conexao.cursor() as cursor:
             cursor.execute("SELECT id, hospede, quarto FROM reservas ORDER BY id")
             return cursor.fetchall()
 
 
 class AulaHandler(BaseHTTPRequestHandler):
+    # Por padrão o servidor anuncia "Python/3.x" no cabeçalho Server.
+    # Esconder a versão é uma pequena redução de superfície de ataque.
     server_version = "AulaIFSC"
     sys_version = ""
 
-    def responder(self, status, payload):
-        content = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    def responder(self, status, dados):
+        conteudo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Content-Length", str(len(conteudo)))
         self.end_headers()
-        self.wfile.write(content)
+        self.wfile.write(conteudo)
 
     def do_GET(self):
-        path = urlsplit(self.path).path
-        if path == "/saude":
-            self.responder(200, {"status": "ok"})
-            return
-        if path != "/reservas":
+        caminho = urlsplit(self.path).path
+        if caminho != "/reservas":
             self.responder(404, {"erro": "Recurso inexistente"})
             return
         try:
             reservas = consultar_reservas()
-        except psycopg.Error as error:
-            print("Consulta indisponivel:", type(error).__name__, flush=True)
+        except psycopg.Error as erro:
+            # O detalhe do erro fica no log do servidor; o cliente recebe só uma mensagem genérica.
+            print("Consulta indisponivel:", type(erro).__name__, flush=True)
             self.responder(503, {"erro": "Consulta temporariamente indisponivel"})
             return
         self.responder(
@@ -62,4 +63,4 @@ class AulaHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print("API didatica em 0.0.0.0:3000", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 3000), AulaHandler).serve_forever()
+    HTTPServer(("0.0.0.0", 3000), AulaHandler).serve_forever()
